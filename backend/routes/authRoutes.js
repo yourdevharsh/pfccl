@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { asyncRoute, sendData } from "../utils/http.js";
 import { ADMIN_ROLES, PERMISSIONS } from "../services/authorization.js";
 import {
+  clearSessionCookieOptions,
   createAccessToken,
   requireAuth,
   requirePermission,
@@ -45,7 +46,7 @@ router.post(
 );
 
 router.post("/logout", logoutLimiter, (_req, res) => {
-  res.clearCookie("pfccl_access", sessionCookieOptions());
+  res.clearCookie("pfccl_access", clearSessionCookieOptions());
   res.status(204).end();
 });
 

@@ -1,10 +1,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import "dotenv/config";
+import dotenv from "dotenv";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const backendRoot = path.resolve(__dirname, "..");
+
+dotenv.config();
+dotenv.config({ path: path.join(__dirname, ".env") });
 
 function numberEnv(value, fallback) {
   const parsed = Number(value);
@@ -30,9 +33,11 @@ export const config = {
   storageRoot: path.resolve(backendRoot, process.env.STORAGE_ROOT || "./storage"),
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, ""),
   databaseUrl: process.env.DATABASE_URL || "",
-  jwtSecret: process.env.JWT_SECRET || "",
+  jwtSecret: (process.env.JWT_SECRET || "").trim(),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "8h",
   jwtCookieMaxAgeMs: numberEnv(process.env.JWT_COOKIE_MAX_AGE_MS, 8 * 60 * 60 * 1000),
+  jwtIssuer: process.env.JWT_ISSUER || "pfccl-repository",
+  jwtAudience: process.env.JWT_AUDIENCE || "pfccl-web",
   isProduction: process.env.NODE_ENV === "production",
   groqApiKey: process.env.GROQ_API_KEY || "",
   geminiApiKey: process.env.GEMINI_API_KEY || "",

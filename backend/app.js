@@ -11,7 +11,7 @@ import { sendError } from "./utils/http.js";
 import { ensureStorage, ensureDatabase } from "./services/storage.js";
 import { connectDatabase } from "./services/prisma.js";
 import { assertSafeSegment, safeJoin } from "./utils/pathSafety.js";
-import { ensureInitialSuperAdmin, requireAuth } from "./services/auth.js";
+import { ensureInitialSuperAdmin, getJwtSecret, requireAuth } from "./services/auth.js";
 import { securityHeaders } from "./middleware/securityHeaders.js";
 import {
   fileReadLimiter,
@@ -20,6 +20,7 @@ import {
 } from "./middleware/rateLimiters.js";
 
 export async function createApp() {
+  getJwtSecret();
   await ensureStorage();
   await connectDatabase();
   await ensureDatabase();

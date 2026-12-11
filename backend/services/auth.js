@@ -9,21 +9,24 @@ import { getPrisma } from "./prisma.js";
 import { ADMIN_ROLES, hasPermission, permissionsForRole } from "./authorization.js";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const secretPath = path.join(backendRoot, ".jwt-secret");
 const credentialsPath = path.join(backendRoot, ".admin-credentials");
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
 const PASSWORD_MIN_LENGTH = 12;
+const MIN_JWT_SECRET_LENGTH = 32;
 
-function getJwtSecret() {
-  if (config.jwtSecret) return config.jwtSecret;
-  try {
-    return fs.readFileSync(secretPath, "utf8").trim();
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    const secret = crypto.randomBytes(64).toString("base64url");
-    fs.writeFileSync(secretPath, `${secret}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    return secret;
+export function getJwtSecret() {
+  const secret = String(config.jwtSecret || "").trim();
+  if (!secret) {
+    throw new Error(
+      "JWT_SECRET environment variable is required. Set a strong secret (at least 32 characters) in your environment or .env file.",
+    );
   }
+  if (secret.length < MIN_JWT_SECRET_LENGTH) {
+    throw new Error(
+      `JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters long.`,
+    );
+  }
+  return secret;
 }
 
 export function validateUsername(username) {
@@ -85,17 +88,28 @@ export function createAccessToken(user) {
   return jwt.sign(
     { sub: user.id, username: user.username, role: user.role, tokenVersion: user.tokenVersion },
     getJwtSecret(),
-    { algorithm: "HS256", expiresIn: config.jwtExpiresIn, issuer: "pfccl-repository", audience: "pfccl-web" },
+    {
+      algorithm: "HS256",
+      expiresIn: config.jwtExpiresIn,
+      issuer: config.jwtIssuer,
+      audience: config.jwtAudience,
+    },
   );
 }
 
 export async function authenticateToken(token) {
+  const secret = getJwtSecret();
   let payload;
   try {
-    payload = jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"], issuer: "pfccl-repository", audience: "pfccl-web" });
+    payload = jwt.verify(token, secret, {
+      algorithms: ["HS256"],
+      issuer: config.jwtIssuer,
+      audience: config.jwtAudience,
+    });
   } catch {
     return null;
   }
+  if (typeof payload?.sub !== "string" || !payload.sub) return null;
   const user = await getPrisma().adminUser.findUnique({ where: { id: payload.sub } });
   if (!user || !user.active || user.tokenVersion !== payload.tokenVersion) return null;
   return user;
@@ -128,12 +142,18 @@ export function requirePermission(permission) {
   };
 }
 
-export function sessionCookieOptions() {
+export function clearSessionCookieOptions() {
   return {
     httpOnly: true,
     secure: config.isProduction,
     sameSite: "lax",
-    maxAge: config.jwtCookieMaxAgeMs,
     path: "/",
+  };
+}
+
+export function sessionCookieOptions() {
+  return {
+    ...clearSessionCookieOptions(),
+    maxAge: config.jwtCookieMaxAgeMs,
   };
 }
