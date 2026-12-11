@@ -16,11 +16,13 @@ import {
 import { assertSafeSegment } from "../utils/pathSafety.js";
 import { requirePermission } from "../services/auth.js";
 import { PERMISSIONS } from "../services/authorization.js";
+import { readLimiter, writeLimiter } from "../middleware/rateLimiters.js";
 
 const router = express.Router();
 
 router.get(
   "/meetings/dashboard",
+  readLimiter,
   asyncRoute(async (_req, res) => {
     sendData(res, await getMeetingDashboard());
   }),
@@ -28,6 +30,7 @@ router.get(
 
 router.get(
   "/meetings/events",
+  readLimiter,
   asyncRoute(async (req, res) => {
     const days = Math.min(Math.max(Number(req.query.days) || 365, 7), 730);
     const overdueDays = Math.min(
@@ -40,6 +43,7 @@ router.get(
 
 router.get(
   "/companies/:companyId/meetings",
+  readLimiter,
   asyncRoute(async (req, res) => {
     assertSafeSegment(req.params.companyId, "company id");
     sendData(res, await listCompanyMeetings(req.params.companyId));
@@ -49,6 +53,7 @@ router.get(
 router.post(
   "/companies/:companyId/meetings/board/early",
   requirePermission(PERMISSIONS.CREATE_MEETING),
+  writeLimiter,
   asyncRoute(async (req, res) => {
     assertSafeSegment(req.params.companyId, "company id");
     sendData(
@@ -62,6 +67,7 @@ router.post(
 router.post(
   "/companies/:companyId/meetings",
   requirePermission(PERMISSIONS.CREATE_MEETING),
+  writeLimiter,
   asyncRoute(async (req, res) => {
     assertSafeSegment(req.params.companyId, "company id");
     sendData(
@@ -75,6 +81,7 @@ router.post(
 router.patch(
   "/companies/:companyId/meetings/:meetingId",
   requirePermission(PERMISSIONS.UPDATE_MEETING),
+  writeLimiter,
   asyncRoute(async (req, res) => {
     assertSafeSegment(req.params.companyId, "company id");
     assertSafeSegment(req.params.meetingId, "meeting id");
@@ -92,6 +99,7 @@ router.patch(
 router.delete(
   "/companies/:companyId/meetings/:meetingId",
   requirePermission(PERMISSIONS.DELETE_MEETING),
+  writeLimiter,
   asyncRoute(async (req, res) => {
     assertSafeSegment(req.params.companyId, "company id");
     assertSafeSegment(req.params.meetingId, "meeting id");

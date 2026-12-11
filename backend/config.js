@@ -11,9 +11,20 @@ function numberEnv(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function parseTrustProxy(value) {
+  if (value === undefined || value === "") return false;
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === "false" || normalized === "0") return false;
+  if (normalized === "true") return true;
+  const numeric = Number(value);
+  if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+  return String(value).trim();
+}
+
 export const config = {
   port: numberEnv(process.env.PORT, 3000),
   host: process.env.HOST || "0.0.0.0",
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:1420,http://127.0.0.1:1420,http://localhost:5173,http://127.0.0.1:5173,tauri://localhost,https://tauri.localhost",
   maxFileSize: numberEnv(process.env.MAX_FILE_SIZE_MB, 50) * 1024 * 1024,
   storageRoot: path.resolve(backendRoot, process.env.STORAGE_ROOT || "./storage"),

@@ -49,3 +49,6 @@ graph.svg
 # Local authentication bootstrap material (created by the API; never commit)
 backend/.admin-credentials
 backend/.jwt-secret
+
+
+changes.md

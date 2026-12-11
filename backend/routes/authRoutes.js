@@ -13,69 +13,50 @@ import {
   verifyCredentials,
 } from "../services/auth.js";
 import { getPrisma } from "../services/prisma.js";
+import {
+  adminWriteLimiter,
+  getLoginFailedKey,
+  loginBurstLimiter,
+  loginFailedLimiter,
+  logoutLimiter,
+  readLimiter,
+} from "../middleware/rateLimiters.js";
 
 const router = express.Router();
-const loginAttempts = new Map();
-const MAX_LOGIN_ATTEMPTS = 8;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-
-function clientKey(req) {
-  return req.ip || "unknown";
-}
-function canAttemptLogin(req) {
-  const record = loginAttempts.get(clientKey(req));
-  return (
-    !record ||
-    record.count < MAX_LOGIN_ATTEMPTS ||
-    Date.now() - record.startedAt > LOGIN_WINDOW_MS
-  );
-}
-function recordFailedLogin(req) {
-  const key = clientKey(req);
-  const current = loginAttempts.get(key);
-  if (!current || Date.now() - current.startedAt > LOGIN_WINDOW_MS)
-    loginAttempts.set(key, { count: 1, startedAt: Date.now() });
-  else loginAttempts.set(key, { ...current, count: current.count + 1 });
-}
 
 router.post(
   "/login",
+  loginBurstLimiter,
+  loginFailedLimiter,
   asyncRoute(async (req, res) => {
-    if (!canAttemptLogin(req)) {
-      const error = new Error(
-        "Too many sign-in attempts. Please try again in 15 minutes.",
-      );
-      error.status = 429;
-      throw error;
-    }
     const user = await verifyCredentials(
       req.body?.username,
       req.body?.password,
     );
     if (!user) {
-      recordFailedLogin(req);
       const error = new Error("Invalid username or password.");
       error.status = 401;
       throw error;
     }
-    loginAttempts.delete(clientKey(req));
+    await loginFailedLimiter.resetKey(getLoginFailedKey(req));
     res.cookie("pfccl_access", createAccessToken(user), sessionCookieOptions());
     sendData(res, { user: serializeAdmin(user) });
   }),
 );
 
-router.post("/logout", (_req, res) => {
+router.post("/logout", logoutLimiter, (_req, res) => {
   res.clearCookie("pfccl_access", sessionCookieOptions());
   res.status(204).end();
 });
 
-router.get("/me", requireAuth, (req, res) =>
+router.get("/me", requireAuth, readLimiter, (req, res) =>
   sendData(res, { user: serializeAdmin(req.user) }),
 );
 
 router.get(
   "/admins",
   requireAuth,
+  readLimiter,
   requirePermission(PERMISSIONS.MANAGE_ADMINS),
   asyncRoute(async (_req, res) => {
     const users = await getPrisma().adminUser.findMany({
@@ -88,6 +69,7 @@ router.get(
 router.post(
   "/admins",
   requireAuth,
+  adminWriteLimiter,
   requirePermission(PERMISSIONS.MANAGE_ADMINS),
   asyncRoute(async (req, res) => {
     const username = validateUsername(req.body?.username);
@@ -118,6 +100,7 @@ router.post(
 router.patch(
   "/admins/:adminId",
   requireAuth,
+  adminWriteLimiter,
   requirePermission(PERMISSIONS.MANAGE_ADMINS),
   asyncRoute(async (req, res) => {
     const existing = await getPrisma().adminUser.findUnique({
@@ -174,6 +157,7 @@ router.patch(
 router.delete(
   "/admins/:adminId",
   requireAuth,
+  adminWriteLimiter,
   requirePermission(PERMISSIONS.MANAGE_ADMINS),
   asyncRoute(async (req, res) => {
     const existing = await getPrisma().adminUser.findUnique({

@@ -24,6 +24,13 @@ import { asyncRoute, sendData } from "../utils/http.js";
 import { assertSafeDetailKey, assertSafeSegment, safeJoin } from "../utils/pathSafety.js";
 import { requirePermission } from "../services/auth.js";
 import { hasPermission, PERMISSIONS } from "../services/authorization.js";
+import {
+  companyLifecycleLimiter,
+  fileReadLimiter,
+  fileUploadLimiter,
+  readLimiter,
+  writeLimiter,
+} from "../middleware/rateLimiters.js";
 
 const router = express.Router();
 const upload = multer({
@@ -53,17 +60,17 @@ function normalizeCompanyPatch(payload, existing) {
   return next;
 }
 
-router.get("/pfccl", asyncRoute(async (_req, res) => {
+router.get("/pfccl", readLimiter, asyncRoute(async (_req, res) => {
   const root = await getRootRecord();
   const stats = await getCompanyStats();
   sendData(res, { ...root, ...stats, stats });
 }));
 
-router.get("/divisions", asyncRoute(async (_req, res) => {
+router.get("/divisions", readLimiter, asyncRoute(async (_req, res) => {
   sendData(res, await listDivisions());
 }));
 
-router.get("/divisions/:division/years/:year/companies", asyncRoute(async (req, res) => {
+router.get("/divisions/:division/years/:year/companies", readLimiter, asyncRoute(async (req, res) => {
   assertSafeSegment(req.params.division, "division");
   const rawYear = String(req.params.year).toLowerCase();
   const year = rawYear === "all" ? "all" : Number(req.params.year);
@@ -76,7 +83,7 @@ router.get("/divisions/:division/years/:year/companies", asyncRoute(async (req, 
   sendData(res, await listCompanies(req.params.division, year, status));
 }));
 
-router.get("/companies/:companyId", asyncRoute(async (req, res) => {
+router.get("/companies/:companyId", readLimiter, asyncRoute(async (req, res) => {
   const found = await findCompany(req.params.companyId);
   if (!found) {
     const error = new Error("Company not found.");
@@ -86,7 +93,7 @@ router.get("/companies/:companyId", asyncRoute(async (req, res) => {
   sendData(res, found.company);
 }));
 
-router.get("/companies/:companyId/details/:detailKey", asyncRoute(async (req, res) => {
+router.get("/companies/:companyId/details/:detailKey", readLimiter, asyncRoute(async (req, res) => {
   assertSafeDetailKey(req.params.detailKey, DETAIL_KEYS);
   const found = await findCompany(req.params.companyId);
   if (!found) {
@@ -97,12 +104,12 @@ router.get("/companies/:companyId/details/:detailKey", asyncRoute(async (req, re
   sendData(res, await readDetail(found.company, req.params.detailKey));
 }));
 
-router.post("/companies", requirePermission(PERMISSIONS.CREATE_COMPANY), asyncRoute(async (req, res) => {
+router.post("/companies", requirePermission(PERMISSIONS.CREATE_COMPANY), companyLifecycleLimiter, asyncRoute(async (req, res) => {
   const company = await createCompany(req.body || {});
   sendData(res, company, 201);
 }));
 
-router.patch("/companies/:companyId", requirePermission(PERMISSIONS.UPDATE_COMPANY), asyncRoute(async (req, res) => {
+router.patch("/companies/:companyId", requirePermission(PERMISSIONS.UPDATE_COMPANY), writeLimiter, asyncRoute(async (req, res) => {
   const found = await findCompany(req.params.companyId);
   if (!found) {
     const error = new Error("Company not found.");
@@ -122,7 +129,7 @@ router.patch("/companies/:companyId", requirePermission(PERMISSIONS.UPDATE_COMPA
   sendData(res, refreshed);
 }));
 
-router.delete("/companies/:companyId", requirePermission(PERMISSIONS.DELETE_COMPANY), asyncRoute(async (req, res) => {
+router.delete("/companies/:companyId", requirePermission(PERMISSIONS.DELETE_COMPANY), companyLifecycleLimiter, asyncRoute(async (req, res) => {
   const found = await findCompany(req.params.companyId);
   if (!found) {
     const error = new Error("Company not found.");
@@ -136,6 +143,7 @@ router.delete("/companies/:companyId", requirePermission(PERMISSIONS.DELETE_COMP
 router.post(
   "/companies/:companyId/details/:detailKey/files",
   requirePermission(PERMISSIONS.UPLOAD_FILE),
+  fileUploadLimiter,
   upload.array("files", 20),
   asyncRoute(async (req, res) => {
     assertSafeDetailKey(req.params.detailKey, DETAIL_KEYS);
@@ -178,6 +186,7 @@ router.post(
 router.delete(
   "/companies/:companyId/details/:detailKey/files/:fileId",
   requirePermission(PERMISSIONS.DELETE_FILE),
+  writeLimiter,
   asyncRoute(async (req, res) => {
     assertSafeDetailKey(req.params.detailKey, DETAIL_KEYS);
     assertSafeSegment(req.params.fileId, "file id");
@@ -230,11 +239,12 @@ async function serveStoredFile(req, res) {
   res.sendFile(resolved.filePath);
 }
 
-router.get("/files/:fileId", asyncRoute(serveStoredFile));
-router.head("/files/:fileId", asyncRoute(serveStoredFile));
+router.get("/files/:fileId", fileReadLimiter, asyncRoute(serveStoredFile));
+router.head("/files/:fileId", fileReadLimiter, asyncRoute(serveStoredFile));
 
 router.get(
   "/files/:division/:year/:companyId/:detailDirectory/:fileName",
+  fileReadLimiter,
   asyncRoute(async (req, res) => {
     const division = normalizeDivisionId(req.params.division);
     assertSafeSegment(req.params.year, "year");

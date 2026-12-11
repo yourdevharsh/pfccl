@@ -12,6 +12,12 @@ import { ensureStorage, ensureDatabase } from "./services/storage.js";
 import { connectDatabase } from "./services/prisma.js";
 import { assertSafeSegment, safeJoin } from "./utils/pathSafety.js";
 import { ensureInitialSuperAdmin, requireAuth } from "./services/auth.js";
+import { securityHeaders } from "./middleware/securityHeaders.js";
+import {
+  fileReadLimiter,
+  globalIpLimiter,
+  healthLimiter,
+} from "./middleware/rateLimiters.js";
 
 export async function createApp() {
   await ensureStorage();
@@ -20,6 +26,8 @@ export async function createApp() {
   await ensureInitialSuperAdmin();
 
   const app = express();
+  app.set("trust proxy", config.trustProxy);
+  app.use(securityHeaders());
 
   const allowedOrigins = config.corsOrigin === "*"
     ? null
@@ -53,11 +61,13 @@ export async function createApp() {
       callback(forbiddenError);
     },
     credentials: true,
+    exposedHeaders: ["RateLimit", "RateLimit-Policy", "Retry-After"],
   }));
+  app.use(globalIpLimiter);
   app.use(express.json({ limit: "5mb" }));
   app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", healthLimiter, async (_req, res) => {
     res.json({ ok: true, service: "pfccL-subsidiaries-api", database: "connected" });
   });
 
@@ -71,6 +81,7 @@ export async function createApp() {
   app.get(
     "/files/:division/:year/:companyId/:detailDirectory/:fileName",
     requireAuth,
+    fileReadLimiter,
     async (req, res, next) => {
       try {
         const normalizedDivision = String(req.params.division || "").trim().toLowerCase();
