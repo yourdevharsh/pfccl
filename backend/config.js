@@ -26,7 +26,7 @@ export const config = {
   groqApiKey: process.env.GROQ_API_KEY || "",
   geminiApiKey: process.env.GEMINI_API_KEY || "",
   groqModel: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
-  geminiModel: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+  geminiModel: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
   aiSystemPromptTokenLimit: numberEnv(process.env.AI_SYSTEM_PROMPT_TOKEN_LIMIT, 24000),
   aiMaxPdfCharsPerFile: numberEnv(process.env.AI_MAX_PDF_CHARS_PER_FILE, 80000),
   aiMaxElementChars: numberEnv(process.env.AI_MAX_ELEMENT_CHARS, 12000),

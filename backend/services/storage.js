@@ -2,9 +2,19 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { config } from "../config.js";
-import { DETAIL_DIRECTORIES, DETAIL_KEYS, DETAIL_PROPERTIES, DIVISIONS } from "../constants.js";
+import {
+  DETAIL_DIRECTORIES,
+  DETAIL_KEYS,
+  DETAIL_PROPERTIES,
+  DIVISIONS,
+} from "../constants.js";
 import { getPrisma } from "./prisma.js";
-import { assertSafeDetailKey, assertSafeSegment, safeJoin, sanitizeFileName } from "../utils/pathSafety.js";
+import {
+  assertSafeDetailKey,
+  assertSafeSegment,
+  safeJoin,
+  sanitizeFileName,
+} from "../utils/pathSafety.js";
 
 const DIVISION_SEED = DIVISIONS;
 const UNSAFE_FIELD_PARTS = new Set(["__proto__", "prototype", "constructor"]);
@@ -15,8 +25,7 @@ function validateFieldPath(pathExpression) {
   if (
     value.length > 512 ||
     parts.some(
-      (part) =>
-        !/^[a-zA-Z0-9_-]+$/.test(part) || UNSAFE_FIELD_PARTS.has(part),
+      (part) => !/^[a-zA-Z0-9_-]+$/.test(part) || UNSAFE_FIELD_PARTS.has(part),
     )
   ) {
     const error = new Error("Invalid file field path.");
@@ -28,9 +37,10 @@ function validateFieldPath(pathExpression) {
 
 function companyYear(company) {
   const raw = company?.incorporationDate;
-  const year = raw instanceof Date
-    ? raw.getUTCFullYear()
-    : Number.parseInt(String(raw || "").slice(0, 4), 10);
+  const year =
+    raw instanceof Date
+      ? raw.getUTCFullYear()
+      : Number.parseInt(String(raw || "").slice(0, 4), 10);
   return Number.isInteger(year) ? year : null;
 }
 
@@ -51,11 +61,18 @@ function parseDateOnly(value) {
 }
 
 function companyPathByValues(division, year, companyId) {
-  const normalizedDivision = String(division || "").trim().toLowerCase();
+  const normalizedDivision = String(division || "")
+    .trim()
+    .toLowerCase();
   assertSafeSegment(normalizedDivision, "division");
   assertSafeSegment(String(year), "year");
   assertSafeSegment(companyId, "company id");
-  return safeJoin(config.storageRoot, normalizedDivision, String(year), companyId);
+  return safeJoin(
+    config.storageRoot,
+    normalizedDivision,
+    String(year),
+    companyId,
+  );
 }
 
 export function companyPath(company) {
@@ -83,7 +100,12 @@ async function findExistingCompanyBase(company) {
     if (error.code !== "ENOENT") throw error;
   }
 
-  const divisionRoot = safeJoin(config.storageRoot, String(company?.division ?? company?.divisionId ?? "").trim().toLowerCase());
+  const divisionRoot = safeJoin(
+    config.storageRoot,
+    String(company?.division ?? company?.divisionId ?? "")
+      .trim()
+      .toLowerCase(),
+  );
   let years = [];
   try {
     years = await fs.readdir(divisionRoot, { withFileTypes: true });
@@ -107,24 +129,31 @@ async function findExistingCompanyBase(company) {
 export async function ensureStorage() {
   await fs.mkdir(config.storageRoot, { recursive: true });
   for (const division of DIVISIONS) {
-    await fs.mkdir(safeJoin(config.storageRoot, division.id), { recursive: true });
+    await fs.mkdir(safeJoin(config.storageRoot, division.id), {
+      recursive: true,
+    });
   }
 }
 
 export async function ensureDatabase() {
-  const prisma = getPrisma();
-  await prisma.repositoryMeta.upsert({
-    where: { id: 1 },
-    update: {},
-    create: { id: 1, name: "PFCCL" },
-  });
+  try {
+    const prisma = getPrisma();
 
-  for (const division of DIVISION_SEED) {
-    await prisma.division.upsert({
-      where: { id: division.id },
-      update: { name: division.name },
-      create: { id: division.id, name: division.name },
+    await prisma.repositoryMeta.upsert({
+      where: { id: 1 },
+      update: { name: "PFCCL" },
+      create: { id: 1, name: "PFCCL" },
     });
+
+    for (const division of DIVISION_SEED) {
+      await prisma.division.upsert({
+        where: { id: division.id },
+        update: { name: division.name },
+        create: { id: division.id, name: division.name },
+      });
+    }
+  } catch (error) {
+    console.error(`${error.status}: ${error}`)
   }
 }
 
@@ -190,7 +219,8 @@ export function getFilesAtPath(object, pathExpression) {
     if (!current || typeof current !== "object") return undefined;
     current = current[part];
   }
-  if (current && typeof current === "object" && Array.isArray(current.files)) return current.files;
+  if (current && typeof current === "object" && Array.isArray(current.files))
+    return current.files;
   if (Array.isArray(current)) return current;
   return undefined;
 }
@@ -203,14 +233,22 @@ export function setFilesAtPath(object, pathExpression, files) {
     const isLast = index === pathParts.length - 1;
     if (isLast) {
       const existing = current[part];
-      if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      if (
+        existing &&
+        typeof existing === "object" &&
+        !Array.isArray(existing)
+      ) {
         current[part] = { ...existing, files };
       } else {
         current[part] = { files };
       }
       return;
     }
-    if (!current[part] || typeof current[part] !== "object" || Array.isArray(current[part])) {
+    if (
+      !current[part] ||
+      typeof current[part] !== "object" ||
+      Array.isArray(current[part])
+    ) {
       current[part] = {};
     }
     current = current[part];
@@ -312,7 +350,9 @@ async function hydrateCompany(row) {
 export async function listCompanies(division, year, status = "ALL") {
   assertSafeSegment(division, "division");
   const prisma = getPrisma();
-  const divisionRow = await prisma.division.findUnique({ where: { id: division } });
+  const divisionRow = await prisma.division.findUnique({
+    where: { id: division },
+  });
   if (!divisionRow) {
     const error = new Error("Unknown division.");
     error.status = 404;
@@ -351,16 +391,23 @@ export async function findCompany(companyId) {
 }
 
 export async function createCompany(payload) {
-  const division = assertSafeSegment(String(payload?.division || ""), "division");
+  const division = assertSafeSegment(
+    String(payload?.division || ""),
+    "division",
+  );
   const incorporationDate = parseDateOnly(payload?.incorporationDate);
   if (!incorporationDate) {
-    const error = new Error("incorporationDate must be a valid YYYY-MM-DD date.");
+    const error = new Error(
+      "incorporationDate must be a valid YYYY-MM-DD date.",
+    );
     error.status = 400;
     throw error;
   }
 
   const prisma = getPrisma();
-  const divisionRow = await prisma.division.findUnique({ where: { id: division } });
+  const divisionRow = await prisma.division.findUnique({
+    where: { id: division },
+  });
   if (!divisionRow) {
     const error = new Error("Unknown division.");
     error.status = 400;
@@ -382,14 +429,22 @@ export async function createCompany(payload) {
   for (const key of DETAIL_KEYS) {
     const stripped = stripFileArrays(details[key], [], []);
     sanitized[key] = stripped.value;
-    detachedFiles.push(...stripped.files.map(({ fieldPath, record }) => ({ key, fieldPath, record })));
+    detachedFiles.push(
+      ...stripped.files.map(({ fieldPath, record }) => ({
+        key,
+        fieldPath,
+        record,
+      })),
+    );
   }
 
   // New companies normally have no file metadata because files arrive through
   // the dedicated upload endpoint. We reject embedded file metadata here rather
   // than pretending the physical file exists.
   if (detachedFiles.length) {
-    const error = new Error("File metadata cannot be created through the company endpoint. Upload files through the dedicated file endpoint.");
+    const error = new Error(
+      "File metadata cannot be created through the company endpoint. Upload files through the dedicated file endpoint.",
+    );
     error.status = 400;
     throw error;
   }
@@ -401,7 +456,9 @@ export async function createCompany(payload) {
       divisionId: division,
       incorporationDate,
       status: String(payload?.status || "ACTIVE").toUpperCase(),
-      meetingProfile: String(payload?.meetingProfile || "STANDARD_120").toUpperCase(),
+      meetingProfile: String(
+        payload?.meetingProfile || "STANDARD_120",
+      ).toUpperCase(),
       details: {
         create: DETAIL_KEYS.map((key) => ({
           detailKey: key,
@@ -416,7 +473,9 @@ export async function createCompany(payload) {
     const base = companyPath(rowToCompanyShape(row));
     await fs.mkdir(base, { recursive: true });
     await Promise.all(
-      DETAIL_KEYS.map((key) => fs.mkdir(safeJoin(base, DETAIL_DIRECTORIES[key]), { recursive: true })),
+      DETAIL_KEYS.map((key) =>
+        fs.mkdir(safeJoin(base, DETAIL_DIRECTORIES[key]), { recursive: true }),
+      ),
     );
   } catch (error) {
     await prisma.company.delete({ where: { id } }).catch(() => {});
@@ -471,7 +530,9 @@ export async function saveCompany(company) {
       name: String(company.name || ""),
       incorporationDate: parsedDate,
       status: String(company.status || "ACTIVE").toUpperCase(),
-      meetingProfile: String(company.meetingProfile || "STANDARD_120").toUpperCase(),
+      meetingProfile: String(
+        company.meetingProfile || "STANDARD_120",
+      ).toUpperCase(),
     },
   });
   await syncCompanyDetailsFromPayload(company.id, company);
@@ -487,7 +548,9 @@ export async function moveCompanyIfLocationChanged(previous, next) {
   await fs.mkdir(path.dirname(newBase), { recursive: true });
   try {
     await fs.access(newBase);
-    const error = new Error("The target company storage location already exists.");
+    const error = new Error(
+      "The target company storage location already exists.",
+    );
     error.status = 409;
     throw error;
   } catch (error) {
@@ -508,7 +571,9 @@ function normalizeDetailField(detailKey, field) {
   const property = DETAIL_PROPERTIES[detailKey];
   const value = String(field || "").trim();
   const prefix = `${property}.`;
-  const normalized = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+  const normalized = value.startsWith(prefix)
+    ? value.slice(prefix.length)
+    : value;
   validateFieldPath(normalized);
   return normalized;
 }
@@ -532,7 +597,12 @@ export async function writeDetail(company, detailKey, detailData) {
   return readDetail(company, detailKey);
 }
 
-export async function saveUploadedFile(company, detailKey, field, uploadedFile) {
+export async function saveUploadedFile(
+  company,
+  detailKey,
+  field,
+  uploadedFile,
+) {
   assertSafeDetailKey(detailKey, DETAIL_KEYS);
   field = normalizeDetailField(detailKey, field);
   if (!field || typeof field !== "string") {
@@ -598,7 +668,9 @@ export async function removeFile(company, detailKey, field, fileId) {
 export function buildFileUrl(company, detailKey, physicalName, fileId) {
   if (fileId) {
     const relative = `/api/files/${encodeURIComponent(fileId)}`;
-    return config.publicBaseUrl ? `${config.publicBaseUrl}${relative}` : relative;
+    return config.publicBaseUrl
+      ? `${config.publicBaseUrl}${relative}`
+      : relative;
   }
   const relative = `/api/files/${encodeURIComponent(company.division)}/${encodeURIComponent(String(companyYear(company)))}/${encodeURIComponent(company.id)}/${encodeURIComponent(DETAIL_DIRECTORIES[detailKey])}/${encodeURIComponent(physicalName)}`;
   return config.publicBaseUrl ? `${config.publicBaseUrl}${relative}` : relative;
@@ -620,7 +692,9 @@ export async function findStoredFile(fileId) {
 }
 
 async function findExistingStoredFilePath(company, row) {
-  const division = String(company?.division ?? company?.divisionId ?? "").trim().toLowerCase();
+  const division = String(company?.division ?? company?.divisionId ?? "")
+    .trim()
+    .toLowerCase();
   if (!division) {
     const error = new Error("Company has an invalid division.");
     error.status = 422;
@@ -630,7 +704,10 @@ async function findExistingStoredFilePath(company, row) {
     ...rowToCompanyShape(company),
     division,
   };
-  const preferredPath = safeJoin(detailPath(companyShape, row.detailKey), row.physicalName);
+  const preferredPath = safeJoin(
+    detailPath(companyShape, row.detailKey),
+    row.physicalName,
+  );
   try {
     await fs.access(preferredPath);
     return preferredPath;
@@ -641,7 +718,12 @@ async function findExistingStoredFilePath(company, row) {
   // Backward compatibility: older file records were URL/path-based and could
   // survive a company year move. Search the same division/company across all
   // year folders and known detail folders before declaring the file missing.
-  const divisionRoot = safeJoin(config.storageRoot, String(company?.division ?? company?.divisionId ?? "").trim().toLowerCase());
+  const divisionRoot = safeJoin(
+    config.storageRoot,
+    String(company?.division ?? company?.divisionId ?? "")
+      .trim()
+      .toLowerCase(),
+  );
   let years = [];
   try {
     years = await fs.readdir(divisionRoot, { withFileTypes: true });
@@ -654,7 +736,11 @@ async function findExistingStoredFilePath(company, row) {
     if (!yearEntry.isDirectory() || !/^\d{4}$/.test(yearEntry.name)) continue;
     const companyRoot = safeJoin(divisionRoot, yearEntry.name, company.id);
     for (const detailDirectory of Object.values(DETAIL_DIRECTORIES)) {
-      const candidate = safeJoin(companyRoot, detailDirectory, row.physicalName);
+      const candidate = safeJoin(
+        companyRoot,
+        detailDirectory,
+        row.physicalName,
+      );
       try {
         await fs.access(candidate);
         return candidate;
@@ -668,9 +754,13 @@ async function findExistingStoredFilePath(company, row) {
 }
 
 export async function resolveStoredFile(fileId) {
-  const row = await getPrisma().storedFile.findUnique({ where: { id: fileId } });
+  const row = await getPrisma().storedFile.findUnique({
+    where: { id: fileId },
+  });
   if (!row) return null;
-  const company = await getPrisma().company.findUnique({ where: { id: row.companyId } });
+  const company = await getPrisma().company.findUnique({
+    where: { id: row.companyId },
+  });
   if (!company) return null;
   const filePath = await findExistingStoredFilePath(company, row);
   if (!filePath) return null;
